@@ -1,5 +1,7 @@
 package com.example.kda.web;
-import com.example.kda.model.*; import com.example.kda.repo.*; import com.example.kda.service.*; import jakarta.servlet.http.HttpServletRequest; import jakarta.validation.constraints.*; import org.springframework.http.*; import org.springframework.web.bind.annotation.*; import org.springframework.web.multipart.MultipartFile;
+import com.example.kda.model.*; import com.example.kda.repo.*; import com.example.kda.service.*; import jakarta.servlet.http.HttpServletRequest; import jakarta.validation.constraints.*; import org.springframework.http.*;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.bind.annotation.*; import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.*;
@@ -38,14 +40,50 @@ public class ApiController {
    throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Login required");
   return (Long)id;
  }
+
  @PostMapping("/documents")
- public Map<String,Object> upload(@RequestParam MultipartFile file,HttpServletRequest r)throws Exception
- {
-  Long id=tenant(r);
-  if(knowledge.list(id).stream().map(KnowledgeChunk::getDocumentName).distinct().count()>=10)
-   throw new IllegalArgumentException("Maximum 10 PDF documents per organization");
-  return knowledge.upload(id,file);
+ public ResponseEntity<Map<String, Object>> upload(
+         @RequestParam("file") MultipartFile file,
+         HttpServletRequest r) throws Exception {
+
+  Long id = tenant(r);
+
+  if (file == null || file.isEmpty()) {
+   return ResponseEntity.badRequest().body(Map.of(
+           "success", false,
+           "message", "Please select a PDF file."
+   ));
+  }
+
+  String fileName = file.getOriginalFilename();
+
+  long documentCount = knowledge.list(id)
+          .stream()
+          .map(KnowledgeChunk::getDocumentName)
+          .distinct()
+          .filter(name -> !name.equals(fileName))
+          .count();
+
+  if (documentCount >= 10) {
+   return ResponseEntity.badRequest().body(Map.of(
+           "success", false,
+           "message", "Maximum 10 PDF documents allowed per organization.",
+           "maximumDocuments", 10
+   ));
+  }
+
+  Map<String, Object> result = knowledge.upload(id, file);
+
+  return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
+          "success", true,
+          "message", "PDF uploaded and indexed successfully.",
+          "document", result.get("document"),
+          "pages", result.get("pages"),
+          "chunks", result.get("chunks"),
+          "status", result.get("status")
+  ));
  }
+
  @GetMapping("/documents")
  public Map<String,Object> docs(HttpServletRequest r)
  {
@@ -92,7 +130,17 @@ public class ApiController {
          @RequestParam String name,
          HttpServletRequest r) {
 
+  System.out.println("========== DELETE API CALLED ==========");
+
+  System.out.println("Document name: " + name);
+
+  System.out.println("Authentication: " +
+          SecurityContextHolder.getContext()
+                  .getAuthentication());
+
   Long orgId = tenant(r);
+
+  System.out.println("Organization ID: " + orgId);
 
   List<KnowledgeChunk> existing =
           knowledge.list(orgId).stream()

@@ -17,6 +17,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
 
+
 @Component
 public class AuthFilter extends OncePerRequestFilter {
 
@@ -42,29 +43,26 @@ public class AuthFilter extends OncePerRequestFilter {
    Optional<String> subject = jwt.subject(token);
 
    if (subject.isEmpty()) {
+    SecurityContextHolder.clearContext();
+
     res.sendError(
             HttpServletResponse.SC_UNAUTHORIZED,
-            "Invalid or expired JWT token"
+            "Invalid or expired JWT"
     );
     return;
    }
 
    String orgId = subject.get();
 
-   // Store organization ID for controller access
    req.setAttribute("orgId", Long.valueOf(orgId));
 
-   // Create authenticated Spring Security user
    UsernamePasswordAuthenticationToken authentication =
            new UsernamePasswordAuthenticationToken(
                    orgId,
                    null,
-                   List.of(
-                           new SimpleGrantedAuthority("ROLE_ADMIN")
-                   )
+                   List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))
            );
 
-   // Set authentication in SecurityContext
    SecurityContext context =
            SecurityContextHolder.createEmptyContext();
 
