@@ -1,7 +1,7 @@
 package com.example.kda.web;
-import com.example.kda.model.*; import com.example.kda.repo.*; import com.example.kda.service.*; import jakarta.servlet.http.HttpServletRequest; import jakarta.validation.constraints.*; import org.springframework.http.*;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.web.bind.annotation.*; import org.springframework.web.multipart.MultipartFile;
+import com.example.kda.model.*; import com.example.kda.repo.*; import com.example.kda.service.*; import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*; import org.springframework.http.*; import org.springframework.web.bind.annotation.*; import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.*;
@@ -21,17 +21,58 @@ public class ApiController {
   orgs=o;
   answers=s;
  }
- record Register(@NotBlank String name,@Email String email,@Size(min=8) String password){}
- record Login(String email,String password){}
- record Ask(String assistantToken,String question){}
+ public record Register(
+         @NotBlank(message = "Name is required")
+         String name,
+
+         @NotBlank(message = "Email is required")
+         @Email(message = "Please enter a valid email")
+         String email,
+
+         @NotBlank(message = "Password is required")
+         @Size(min = 8, message = "Password must be at least 8 characters")
+         String password
+ ) {}
+
+ public record Login(
+         @NotBlank(message = "Email is required")
+         @Email(message = "Please enter a valid email")
+         String email,
+
+         @NotBlank(message = "Password is required")
+         String password
+ ) {}
+ public record Ask(
+         @NotBlank(message = "Assistant token is required")
+         String assistantToken,
+
+         @NotBlank(message = "Question cannot be empty")
+         @Size(max = 2000, message = "Question cannot exceed 2000 characters")
+         String question
+ ) {}
  @PostMapping("/auth/register")
- public Map<String,Object> register(@RequestBody Register r)
- {
-  return auth.register(r.name(),r.email(),r.password());
+ public ResponseEntity<Map<String, Object>> register(
+         @Valid @RequestBody Register request) {
+
+  Map<String, Object> response = auth.register(
+          request.name(),
+          request.email(),
+          request.password()
+  );
+
+  return ResponseEntity.status(HttpStatus.CREATED).body(response);
  }
- @PostMapping("/auth/login") public Map<String,Object> login(@RequestBody Login r)
- {
-  return auth.login(r.email(),r.password());
+
+ @PostMapping("/auth/login")
+ public ResponseEntity<Map<String, Object>> login(
+         @Valid @RequestBody Login request) {
+
+  Map<String, Object> response = auth.login(
+          request.email(),
+          request.password()
+  );
+
+  return ResponseEntity.ok(response);
  }
  private Long tenant(HttpServletRequest r)
  {
@@ -130,17 +171,7 @@ public class ApiController {
          @RequestParam String name,
          HttpServletRequest r) {
 
-  System.out.println("========== DELETE API CALLED ==========");
-
-  System.out.println("Document name: " + name);
-
-  System.out.println("Authentication: " +
-          SecurityContextHolder.getContext()
-                  .getAuthentication());
-
   Long orgId = tenant(r);
-
-  System.out.println("Organization ID: " + orgId);
 
   List<KnowledgeChunk> existing =
           knowledge.list(orgId).stream()
@@ -165,28 +196,118 @@ public class ApiController {
   ));
  }
  @GetMapping("/assistant")
- public Map<String,Object> assistant(HttpServletRequest r)
- {
-  Organization o=orgs.findById(tenant(r)).orElseThrow();
-  return Map.of("url","http://localhost:8080/assistant/"+o.getAssistantToken(),"embedCode","<iframe src=\"http://localhost:8080/assistant/"+o.getAssistantToken()+"\" width=\"400\" height=\"600\"></iframe>","token",o.getAssistantToken());
+ public ResponseEntity<Map<String, Object>> assistant(HttpServletRequest request) {
+
+  Long orgId = tenant(request);
+
+  Organization organization = orgs.findById(orgId)
+          .orElseThrow(() -> new ResponseStatusException(
+                  HttpStatus.NOT_FOUND, "Organization not found"));
+
+  String token = organization.getAssistantToken();
+
+  String assistantUrl = "http://localhost:8080/assistant/" + token;
+
+  String embedCode = """
+            <iframe
+                src="%s"
+                width="400"
+                height="600"
+                style="border: none;"
+                allow="clipboard-write">
+            </iframe>
+            """.formatted(assistantUrl);
+
+  return ResponseEntity.ok(Map.of(
+          "success", true,
+          "message", "Assistant details retrieved successfully.",
+          "assistantUrl", assistantUrl,
+          "embedCode", embedCode,
+          "token", token
+  ));
  }
  @PostMapping("/assistant/regenerate")
- public Map<String,Object> regenerate(HttpServletRequest r)
- {
-  Organization o=orgs.findById(tenant(r)).orElseThrow();
-  o.regenerateToken();
-  orgs.save(o);
-  return Map.of("token",o.getAssistantToken());
+ public ResponseEntity<Map<String, Object>> regenerate(HttpServletRequest request) {
+
+  Long orgId = tenant(request);
+
+  Organization organization = orgs.findById(orgId)
+          .orElseThrow(() -> new ResponseStatusException(
+                  HttpStatus.NOT_FOUND, "Organization not found"));
+
+  // Generate a new assistant token
+  organization.regenerateToken();
+
+  // Save updated organization
+  orgs.save(organization);
+
+  String token = organization.getAssistantToken();
+  String assistantUrl = "http://localhost:8080/assistant/" + token;
+
+  String embedCode = """
+            <iframe
+                src="%s"
+                width="400"
+                height="600"
+                style="border: none;">
+            </iframe>
+            """.formatted(assistantUrl);
+
+  return ResponseEntity.ok(Map.of(
+          "success", true,
+          "message", "Assistant token regenerated successfully.",
+          "token", token,
+          "assistantUrl", assistantUrl,
+          "embedCode", embedCode
+  ));
  }
  @PostMapping("/ask")
- public Map<String,Object> ask(@RequestBody Ask a)
- {
-  return answers.ask(a.assistantToken(),a.question());
+ public ResponseEntity<Map<String, Object>> ask(
+         @Valid @RequestBody Ask request) {
+
+  if (request.assistantToken() == null ||
+          request.assistantToken().isBlank()) {
+
+   throw new ResponseStatusException(
+           HttpStatus.BAD_REQUEST,
+           "Assistant token is required");
+  }
+
+  if (request.question() == null ||
+          request.question().isBlank()) {
+
+   throw new ResponseStatusException(
+           HttpStatus.BAD_REQUEST,
+           "Question cannot be empty");
+  }
+
+  Map<String, Object> answer = answers.ask(
+          request.assistantToken(),
+          request.question()
+  );
+
+  return ResponseEntity.ok(Map.of(
+          "success", true,
+          "message", "Answer generated successfully.",
+          "data", answer
+  ));
  }
  @GetMapping("/public/assistant/{token}")
- public Map<String,Object> publicAssistant(@PathVariable String token)
- {
-  Organization o=orgs.findByAssistantToken(token).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
-  return Map.of("organization",o.getName());
+ public ResponseEntity<Map<String, Object>> publicAssistant(
+         @PathVariable String token) {
+
+  Organization organization = orgs.findByAssistantToken(token)
+          .orElseThrow(() -> new ResponseStatusException(
+                  HttpStatus.NOT_FOUND,
+                  "Assistant not found or invalid token"
+          ));
+
+  return ResponseEntity.ok(Map.of(
+          "success", true,
+          "message", "Assistant details retrieved successfully",
+          "data", Map.of(
+                  "organization", organization.getName()
+          )
+  ));
  }
 }
