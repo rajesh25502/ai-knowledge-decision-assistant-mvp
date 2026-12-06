@@ -1,17 +1,32 @@
+
 package com.example.kda.service;
+
+import com.example.kda.model.KnowledgeChunk;
+import com.example.kda.repo.KnowledgeChunkRepository;
+
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
+
+import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import com.example.kda.model.KnowledgeChunk; import com.example.kda.repo.KnowledgeChunkRepository; import org.apache.pdfbox.Loader; import org.apache.pdfbox.pdmodel.PDDocument; import org.apache.pdfbox.text.PDFTextStripper;
-import org.springframework.stereotype.Service; import org.springframework.web.multipart.MultipartFile; import java.util.*;
-@Service public class PdfKnowledgeService {
+import org.springframework.web.multipart.MultipartFile;
+
+import java.util.*;
+
+@Service
+public class PdfKnowledgeService {
+
  private final KnowledgeChunkRepository chunks;
- public PdfKnowledgeService(KnowledgeChunkRepository c)
- {
-  chunks=c;
+ private final VectorSearchService vectorSearch;
+
+ public PdfKnowledgeService(KnowledgeChunkRepository chunks, VectorSearchService vectorSearch) {
+  this.chunks = chunks;
+  this.vectorSearch = vectorSearch;
  }
 
  @Transactional(rollbackFor = Exception.class)
- public Map<String, Object> upload(Long orgId, MultipartFile file)
-         throws Exception {
+ public Map<String, Object> upload(Long orgId, MultipartFile file) throws Exception {
 
   if (file == null || file.isEmpty()) {
    throw new IllegalArgumentException("Please upload a PDF file");
@@ -19,7 +34,8 @@ import org.springframework.stereotype.Service; import org.springframework.web.mu
 
   String name = file.getOriginalFilename();
 
-  if (name == null || !name.toLowerCase(Locale.ROOT).endsWith(".pdf")) {
+  if (name == null || !name.toLowerCase(Locale.ROOT).endsWith(".pdf"))
+  {
    throw new IllegalArgumentException("Please upload a valid PDF file");
   }
 
@@ -29,67 +45,97 @@ import org.springframework.stereotype.Service; import org.springframework.web.mu
 
   List<KnowledgeChunk> extractedChunks = new ArrayList<>();
 
-  try (PDDocument pdf = Loader.loadPDF(file.getBytes())) {
+  int pageCount;
 
-   if (pdf.getNumberOfPages() > 20) {
-    throw new IllegalArgumentException(
-            "PDF exceeds the 20-page limit"
-    );
+  try (PDDocument pdf = Loader.loadPDF(file.getBytes()))
+  {
+   pageCount = pdf.getNumberOfPages();
+   if (pageCount > 20)
+   {
+    throw new IllegalArgumentException("PDF exceeds the 20-page limit");
    }
 
    PDFTextStripper stripper = new PDFTextStripper();
 
-   for (int p = 1; p <= pdf.getNumberOfPages(); p++) {
-
-    stripper.setStartPage(p);
-    stripper.setEndPage(p);
-
+   for (int page = 1; page <= pageCount; page++)
+   {
+    stripper.setStartPage(page);
+    stripper.setEndPage(page);
     String text = stripper.getText(pdf).trim();
-
-    if (!text.isBlank()) {
-     for (String part : split(text, 1000)) {
-      extractedChunks.add(
-              new KnowledgeChunk(orgId, name, p, part)
-      );
+    if (!text.isBlank())
+    {
+     for (String part : split(text, 1000, 150))
+     {
+      extractedChunks.add(new KnowledgeChunk(orgId, name, page, part));
      }
     }
    }
+  }
 
-   // Do not replace an existing document with an empty extraction
-   if (extractedChunks.isEmpty()) {
-    throw new IllegalArgumentException(
-            "No readable text found in PDF. " +
-                    "Please upload a text-based PDF."
-    );
+  if (extractedChunks.isEmpty()) {
+   throw new IllegalArgumentException("No readable text found in PDF. Please upload a text-based PDF.");
+  }
+
+  // Find and remove the previous document version.
+  List<KnowledgeChunk> oldChunks = chunks.findByOrganizationIdAndDocumentName(orgId, name);
+
+  List<String> oldVectorIds = oldChunks.stream().map(KnowledgeChunk::getVectorId)
+          .filter(Objects::nonNull).toList();
+
+  vectorSearch.deleteVectors(oldVectorIds);
+
+  chunks.deleteByOrganizationIdAndDocumentName(orgId, name);
+
+  // Save text chunks first to generate their database IDs.
+  List<KnowledgeChunk> savedChunks = chunks.saveAll(extractedChunks);
+
+  // Generate and store embeddings using the saved chunk IDs.
+  vectorSearch.indexChunks(savedChunks);
+
+  // Persist vector IDs against the relational chunks.
+  chunks.saveAll(savedChunks);
+
+  return Map.of("document", name, "pages", pageCount,
+          "chunks", savedChunks.size(), "status", "indexed",
+          "embeddingModel", "text-embedding-3-small"
+  );
+ }
+
+ private List<String> split(String text, int chunkSize, int overlap) {
+  List<String> result = new ArrayList<>();
+  int start = 0;
+  while (start < text.length()) {
+   int end = Math.min(start + chunkSize, text.length());
+   String part = text.substring(start, end).trim();
+
+   if (!part.isBlank()) {
+    result.add(part);
    }
 
-   // Replace existing document only after successful extraction
-   chunks.deleteByOrganizationIdAndDocumentName(orgId, name);
+   if (end == text.length()) {
+    break;
+   }
 
-   chunks.saveAll(extractedChunks);
-
-   return Map.of(
-           "document", name,
-           "pages", pdf.getNumberOfPages(),
-           "chunks", extractedChunks.size(),
-           "status", "indexed"
-   );
+   start = end - overlap;
   }
+
+  return result;
  }
 
- private List<String> split(String s,int n)
- {
-  List<String> out=new ArrayList<>();
-  for(int i=0;i<s.length();i+=n)
-   out.add(s.substring(i,Math.min(s.length(),i+n)));
-  return out;
+ public List<KnowledgeChunk> list(Long orgId) {
+  return chunks.findByOrganizationId(orgId);
  }
- public List<KnowledgeChunk> list(Long id)
- {
-  return chunks.findByOrganizationId(id);
- }
- @Transactional
+
+ @Transactional(rollbackFor = Exception.class)
  public void delete(Long orgId, String name) {
+
+  List<KnowledgeChunk> existing = chunks.findByOrganizationIdAndDocumentName(orgId, name);
+
+  List<String> vectorIds = existing.stream()
+          .map(KnowledgeChunk::getVectorId).filter(Objects::nonNull).toList();
+
+  vectorSearch.deleteVectors(vectorIds);
+
   chunks.deleteByOrganizationIdAndDocumentName(orgId, name);
  }
 }

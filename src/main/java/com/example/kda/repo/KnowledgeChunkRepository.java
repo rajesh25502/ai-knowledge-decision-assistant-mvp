@@ -3,6 +3,11 @@ import com.example.kda.model.KnowledgeChunk; import org.springframework.data.jpa
 public interface KnowledgeChunkRepository extends JpaRepository<KnowledgeChunk,Long>
 {
  List<KnowledgeChunk> findByOrganizationId(Long organizationId);
+ List<KnowledgeChunk> findByOrganizationIdAndDocumentName(
+         Long organizationId,
+         String documentName
+ );
+
  void deleteByOrganizationIdAndDocumentName(Long organizationId,String documentName);
  long countDistinctByOrganizationId(Long organizationId);
 }

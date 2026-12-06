@@ -1,7 +1,13 @@
 package com.example.kda.web;
-import com.example.kda.model.*; import com.example.kda.repo.*; import com.example.kda.service.*; import jakarta.servlet.http.HttpServletRequest;
+import com.example.kda.model.*;
+import com.example.kda.repo.*;
+import com.example.kda.service.*;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.*; import org.springframework.http.*; import org.springframework.web.bind.annotation.*; import org.springframework.web.multipart.MultipartFile;
+import jakarta.validation.constraints.*;
+import org.springframework.http.*;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.*;
@@ -84,45 +90,31 @@ public class ApiController {
 
  @PostMapping("/documents")
  public ResponseEntity<Map<String, Object>> upload(
-         @RequestParam("file") MultipartFile file,
-         HttpServletRequest r) throws Exception {
-
+         @RequestParam("file") MultipartFile file, HttpServletRequest r) throws Exception
+ {
   Long id = tenant(r);
 
   if (file == null || file.isEmpty()) {
-   return ResponseEntity.badRequest().body(Map.of(
-           "success", false,
-           "message", "Please select a PDF file."
-   ));
+   return ResponseEntity.badRequest().body(Map.of("success", false,
+           "message", "Please select a PDF file."));
   }
 
   String fileName = file.getOriginalFilename();
-
-  long documentCount = knowledge.list(id)
-          .stream()
-          .map(KnowledgeChunk::getDocumentName)
-          .distinct()
-          .filter(name -> !name.equals(fileName))
-          .count();
+  long documentCount = knowledge.list(id).stream().map(KnowledgeChunk::getDocumentName)
+          .distinct().filter(name -> !name.equals(fileName)).count();
 
   if (documentCount >= 10) {
-   return ResponseEntity.badRequest().body(Map.of(
-           "success", false,
+   return ResponseEntity.badRequest().body(Map.of("success", false,
            "message", "Maximum 10 PDF documents allowed per organization.",
-           "maximumDocuments", 10
-   ));
+           "maximumDocuments", 10));
   }
 
   Map<String, Object> result = knowledge.upload(id, file);
 
   return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
-          "success", true,
-          "message", "PDF uploaded and indexed successfully.",
-          "document", result.get("document"),
-          "pages", result.get("pages"),
-          "chunks", result.get("chunks"),
-          "status", result.get("status")
-  ));
+          "success", true, "message", "PDF uploaded and indexed successfully.",
+          "document", result.get("document"), "pages", result.get("pages"),
+          "chunks", result.get("chunks"), "status", result.get("status")));
  }
 
  @GetMapping("/documents")
@@ -137,71 +129,46 @@ public class ApiController {
    return Map.of(
            "success", true,
            "message", "No documents are present. Please upload a PDF document.",
-           "totalDocuments", 0,
-           "documents", List.of()
-   );
+           "totalDocuments", 0, "documents", List.of());
   }
 
   // Group chunks by document name
-  List<Map<String, Object>> documents = allChunks.stream()
-          .collect(Collectors.groupingBy(
-                  KnowledgeChunk::getDocumentName
-          ))
-          .entrySet()
-          .stream()
+  List<Map<String, Object>> documents = allChunks.stream().collect(Collectors.groupingBy(
+                  KnowledgeChunk::getDocumentName)).entrySet().stream()
           .map(e -> Map.<String, Object>of(
-                  "name", e.getKey(),
-                  "chunks", e.getValue().size(),
+                  "name", e.getKey(), "chunks", e.getValue().size(),
                   "pages", e.getValue().stream()
-                          .map(KnowledgeChunk::getPageNumber)
-                          .distinct()
-                          .count()
-          ))
-          .toList();
+                          .map(KnowledgeChunk::getPageNumber).distinct().count())).toList();
 
   return Map.of(
-          "success", true,
-          "message", "Documents retrieved successfully.",
-          "totalDocuments", documents.size(),
-          "documents", documents
+          "success", true, "message", "Documents retrieved successfully.",
+          "totalDocuments", documents.size(), "documents", documents
   );
  }
  @DeleteMapping("/documents")
- public ResponseEntity<Map<String, Object>> delete(
-         @RequestParam String name,
-         HttpServletRequest r) {
+ public ResponseEntity<Map<String, Object>> delete(@RequestParam String name, HttpServletRequest r) {
 
   Long orgId = tenant(r);
 
-  List<KnowledgeChunk> existing =
-          knowledge.list(orgId).stream()
-                  .filter(chunk ->
-                          chunk.getDocumentName().equals(name))
-                  .toList();
+  List<KnowledgeChunk> existing = knowledge.list(orgId).stream().filter(chunk ->
+                          chunk.getDocumentName().equals(name)).toList();
 
   if (existing.isEmpty()) {
    return ResponseEntity.status(HttpStatus.NOT_FOUND)
-           .body(Map.of(
-                   "success", false,
-                   "message", "Document not found: " + name
-           ));
+           .body(Map.of("success", false, "message", "Document not found: " + name));
   }
 
   knowledge.delete(orgId, name);
 
-  return ResponseEntity.ok(Map.of(
-          "success", true,
-          "message", "Document deleted successfully.",
-          "document", name
-  ));
+  return ResponseEntity.ok(Map.of("success", true,
+          "message", "Document deleted successfully.", "document", name));
  }
  @GetMapping("/assistant")
  public ResponseEntity<Map<String, Object>> assistant(HttpServletRequest request) {
 
   Long orgId = tenant(request);
 
-  Organization organization = orgs.findById(orgId)
-          .orElseThrow(() -> new ResponseStatusException(
+  Organization organization = orgs.findById(orgId).orElseThrow(() -> new ResponseStatusException(
                   HttpStatus.NOT_FOUND, "Organization not found"));
 
   String token = organization.getAssistantToken();
@@ -219,20 +186,15 @@ public class ApiController {
             """.formatted(assistantUrl);
 
   return ResponseEntity.ok(Map.of(
-          "success", true,
-          "message", "Assistant details retrieved successfully.",
-          "assistantUrl", assistantUrl,
-          "embedCode", embedCode,
-          "token", token
-  ));
+          "success", true, "message", "Assistant details retrieved successfully.",
+          "assistantUrl", assistantUrl, "embedCode", embedCode, "token", token));
  }
  @PostMapping("/assistant/regenerate")
  public ResponseEntity<Map<String, Object>> regenerate(HttpServletRequest request) {
 
   Long orgId = tenant(request);
 
-  Organization organization = orgs.findById(orgId)
-          .orElseThrow(() -> new ResponseStatusException(
+  Organization organization = orgs.findById(orgId).orElseThrow(() -> new ResponseStatusException(
                   HttpStatus.NOT_FOUND, "Organization not found"));
 
   // Generate a new assistant token
@@ -254,60 +216,35 @@ public class ApiController {
             """.formatted(assistantUrl);
 
   return ResponseEntity.ok(Map.of(
-          "success", true,
-          "message", "Assistant token regenerated successfully.",
-          "token", token,
-          "assistantUrl", assistantUrl,
-          "embedCode", embedCode
-  ));
+          "success", true, "message", "Assistant token regenerated successfully.",
+          "token", token, "assistantUrl", assistantUrl, "embedCode", embedCode));
  }
  @PostMapping("/ask")
- public ResponseEntity<Map<String, Object>> ask(
-         @Valid @RequestBody Ask request) {
+ public ResponseEntity<Map<String, Object>> ask(@Valid @RequestBody Ask request) {
 
-  if (request.assistantToken() == null ||
-          request.assistantToken().isBlank()) {
-
-   throw new ResponseStatusException(
-           HttpStatus.BAD_REQUEST,
-           "Assistant token is required");
+  if (request.assistantToken() == null || request.assistantToken().isBlank())
+  {
+   throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Assistant token is required");
   }
 
-  if (request.question() == null ||
-          request.question().isBlank()) {
-
-   throw new ResponseStatusException(
-           HttpStatus.BAD_REQUEST,
-           "Question cannot be empty");
+  if (request.question() == null || request.question().isBlank()) {
+   throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Question cannot be empty");
   }
 
-  Map<String, Object> answer = answers.ask(
-          request.assistantToken(),
-          request.question()
-  );
+  Map<String, Object> answer = answers.ask(request.assistantToken(), request.question());
 
-  return ResponseEntity.ok(Map.of(
-          "success", true,
-          "message", "Answer generated successfully.",
-          "data", answer
-  ));
+  return ResponseEntity.ok(Map.of("success", true,
+          "message", "Answer generated successfully.", "data", answer));
  }
  @GetMapping("/public/assistant/{token}")
- public ResponseEntity<Map<String, Object>> publicAssistant(
-         @PathVariable String token) {
+ public ResponseEntity<Map<String, Object>> publicAssistant(@PathVariable String token) {
 
   Organization organization = orgs.findByAssistantToken(token)
-          .orElseThrow(() -> new ResponseStatusException(
-                  HttpStatus.NOT_FOUND,
-                  "Assistant not found or invalid token"
-          ));
+          .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                  "Assistant not found or invalid token"));
 
   return ResponseEntity.ok(Map.of(
-          "success", true,
-          "message", "Assistant details retrieved successfully",
-          "data", Map.of(
-                  "organization", organization.getName()
-          )
-  ));
+          "success", true, "message", "Assistant details retrieved successfully",
+          "data", Map.of("organization", organization.getName())));
  }
 }

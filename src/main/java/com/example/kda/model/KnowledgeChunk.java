@@ -13,6 +13,9 @@ public class KnowledgeChunk {
  private int pageNumber;
  @Column(length=6000,nullable=false)
  private String content;
+
+ @Column(name = "vector_id", unique = true, length = 100)
+ private String vectorId;
  protected KnowledgeChunk(){}
  public KnowledgeChunk(Long orgId,String doc,int page,String content)
  {
@@ -40,5 +43,12 @@ public class KnowledgeChunk {
  public String getContent()
  {
   return content;
+ }
+ public String getVectorId() {
+  return vectorId;
+ }
+
+ public void setVectorId(String vectorId) {
+  this.vectorId = vectorId;
  }
 }
