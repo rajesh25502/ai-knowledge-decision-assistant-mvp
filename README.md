@@ -1,6 +1,6 @@
 # AI Knowledge & Decision Assistant (MVP)
 
-Java 21 + Spring Boot 3.4.5 multi-tenant PDF knowledge assistant.
+Java 17 + Spring Boot 3.4.5 multi-tenant PDF knowledge assistant.
 
 ## Features
 - Organization registration/login with BCrypt password hashing and signed JWTs.
@@ -13,10 +13,10 @@ Java 21 + Spring Boot 3.4.5 multi-tenant PDF knowledge assistant.
 - Public assistant page and iframe embed URL.
 
 ## Run
-Prerequisites: Java 21, Maven.
+Prerequisites: Java 17, Maven.
 1. Copy `.env.example` to `.env` and set secrets/API key. Export variables in your shell.
 2. `mvn spring-boot:run`
-3. API runs at `http://localhost:8080`. H2 file database is used by default.
+3. API runs at `http://localhost:8080`.
 4. Open `/assistant/ASSISTANT_TOKEN` after registering an organization and retrieving its assistant token.
 
 ## Main API
@@ -34,6 +34,7 @@ Prerequisites: Java 21, Maven.
 ## Architecture / data flow
 Visitor -> assistant token validation -> organization lookup -> tenant-filtered chunk retrieval -> System 1 evidence checks -> LLM grounded answer -> source list.
 Admin -> JWT authentication -> organization ID from verified JWT -> tenant-scoped document APIs.
+PDF → Text chunks → Embeddings → Vector database → Semantic retrieval → DecisionEngine → LLM → Answer
 
 ## System 1 design
 `DecisionEngine` is intentionally separate from LLM generation. It executes independent evidence-presence checks concurrently and returns typed structured output. It does **not** claim eligibility from missing thresholds. Extend it with policy-specific Choice, Boolean and Score evaluators after parsing explicit policy rules from documents. The LLM receives this structured result and may explain it, but cannot override it.
@@ -47,13 +48,3 @@ Admin -> JWT authentication -> organization ID from verified JWT -> tenant-scope
 - Verify that a visitor token cannot call authenticated document endpoints.
 - Demonstrate multi-condition scholarship questions and explain the independent checks.
 
-## Important MVP limitations
-This is a starter implementation, not production-ready. Before submission/deployment:
-- Add integration tests for cross-tenant isolation, auth, upload limits, and retrieval.
-- Replace keyword retrieval with hybrid BM25 + embeddings/vector search and add OCR for scanned PDFs.
-- Add robust JWT library/rotation, rate limits, refresh/logout, CORS/CSRF policy, audit logs, and secret management.
-- Add document metadata table and transactional replacement semantics; current chunk storage is intentionally minimal.
-- Add real policy-rule extraction and typed rule definitions; current decision checks are evidence-presence demonstrations, not a general rules engine.
-- Add React dashboard and usage analytics; the included HTML is a minimal public chat demonstration.
-- Configure PostgreSQL for production and use private object storage for original PDFs.
-- Add request-level error response handling and OpenAPI documentation.
